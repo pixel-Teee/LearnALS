@@ -51,7 +51,7 @@ void UCatRoleAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	CharacterInformation.CharacterActorRotation = Character->GetActorRotation();
 	CharacterInformation.Acceleration = Character->GetAcceleration();
 
-	//controller的旋转，视角的旋转
+	//aiming rotation，会平滑插值到controller rotation，角色的瞄准方向
 	CharacterInformation.AimingRotation = Character->GetAimingRotation();
 
 	//角色各种状态，比如搬箱子
@@ -84,6 +84,9 @@ void UCatRoleAnimInstance::UpdateMovementValues(float DeltaSeconds)
 
 	RelativeAccelerationAmount = CalculateRelativeAccelerationAmount();
 	//计算奔跑的时候倾斜程度
+
+	//X(前倾/后仰)
+	//Y(左倾/右倾)
 	LeanAmount.LR = FMath::FInterpTo(LeanAmount.LR, RelativeAccelerationAmount.Y, DeltaSeconds,
 		Config.GroundedLeanInterpSpeed);
 	LeanAmount.FB = FMath::FInterpTo(LeanAmount.FB, RelativeAccelerationAmount.X, DeltaSeconds,
@@ -119,22 +122,23 @@ float UCatRoleAnimInstance::CalculateWalkRunBlend() const
 	return Gait.Walking() ? 0.0f : 1.0f;
 }
 
-
+//当前速度需要多大的步伐
 float UCatRoleAnimInstance::CalculateStrideBlend() const
 {
 	//混合空间，两脚之间的间距
 
-	//获取速度
+	//除以角色的z轴缩放，修正速度，如果模型进行了放大
 	const float CurveTime = CharacterInformation.Speed / GetOwningComponent()->GetComponentScale().Z;
 
-	//获取当前播放的动画中，所包含的动画曲线的某一个时刻的值
+	//获取walk/run位移动画里面自带的曲线，-1是因为曲线可能使用1和2
 	const float ClampedGait = GetAnimCurveClamped(NAME_W_Gait, -1.0, 0.0f, 1.0f);
 
-	//在走和奔跑的曲线之间进行插值，通过速度获取曲线中[0, 1]的采样值，然后通过Gait去插值，得到步长
+	//横轴是速度，纵轴是步伐系数[0, 1]
+	//倾向于walk，还是倾向于run
 	const float LerpedStrideBlend = 
 	FMath::Lerp(StrideBlend_N_Walk->GetFloatValue(CurveTime), StrideBlend_N_Run->GetFloatValue(CurveTime),
 	ClampedGait);
-
+	//倾向于站立姿势，还是基础姿势
 	return FMath::Lerp(LerpedStrideBlend, StrideBlend_C_Walk->GetFloatValue(CharacterInformation.Speed),
 		GetCurveValue(NAME_BasePose_CLF));
 }
@@ -156,6 +160,8 @@ ECatRoleMovementDirection UCatRoleAnimInstance::CalculateMovementDirection() con
 FCatRoleVelocityBlend UCatRoleAnimInstance::CalculateVelocityBlend() const
 {
 	//将速度向量转换到角色局部空间，返回单位向量
+
+	//x(角色前方)，y(角色右方)，z(角色上方)
 	const FVector LocRelativeVelocityDir =
 		CharacterInformation.CharacterActorRotation.UnrotateVector(CharacterInformation.Velocity.GetSafeNormal(0.1f));
 	const float Sum = FMath::Abs(LocRelativeVelocityDir.X) + FMath::Abs(LocRelativeVelocityDir.Y) +
